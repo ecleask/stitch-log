@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stitch Log</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2064%2064%22%3E%3Cdefs%3E%3CclipPath%20id=%22c%22%3E%3Ccircle%20cx=%2231%22%20cy=%2231%22%20r=%2219%22/%3E%3C/clipPath%3E%3C/defs%3E%3Crect%20width=%2264%22%20height=%2264%22%20rx=%2215%22%20fill=%22%23626736%22/%3E%3Ccircle%20cx=%2231%22%20cy=%2231%22%20r=%2219%22%20fill=%22%23e8e7d6%22/%3E%3Cg%20clip-path=%22url%28%23c%29%22%20fill=%22none%22%20stroke=%22%23626736%22%20stroke-width=%222.4%22%20stroke-linecap=%22round%22%3E%3Cpath%20d=%22M10%2024Q31%2038%2052%2022%22/%3E%3Cpath%20d=%22M10%2033Q31%2048%2052%2032%22/%3E%3Cpath%20d=%22M19%208Q31%2031%2021%2054%22/%3E%3Cpath%20d=%22M36%209Q45%2031%2039%2054%22/%3E%3C/g%3E%3Cpath%20d=%22M45%2042C57%2045%2058%2055%2046%2057%22%20fill=%22none%22%20stroke=%22%23e8e7d6%22%20stroke-width=%223%22%20stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#626736">
+<meta name="apple-mobile-web-app-title" content="Stitch Log">
 <meta name="description" content="A project hub for tracking knitting and crochet projects and goals. Everything stays in your browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500..800;1,500..800&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
@@ -126,6 +130,9 @@ input[type=radio]{accent-color:var(--olive);width:17px;height:17px}
 .q .mrow input{max-width:110px}
 .empty{color:#7a775f;font-style:italic}
 .banner{background:#e6d3a8;border-radius:12px;padding:10px 14px;margin-top:14px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:var(--bark);color:var(--paper);padding:6px 8px 6px 18px;border-radius:999px;display:flex;gap:12px;align-items:center;z-index:15;box-shadow:0 10px 30px -8px #4b4835aa}
+#toast[hidden]{display:none}
+#toast button{color:var(--paper);border-color:#e8e7d680;padding:3px 14px}
 #err{position:fixed;left:12px;right:12px;bottom:12px;background:var(--rust);color:#fff;padding:10px 14px;border-radius:12px;z-index:20}
 #err[hidden]{display:none}
 footer{margin-top:56px;color:#7a775f;font-size:.88rem;border-top:1px solid var(--rule);padding-top:14px}
@@ -137,6 +144,7 @@ footer{margin-top:56px;color:#7a775f;font-size:.88rem;border-top:1px solid var(-
 <div class="wrap" id="app"></div>
 <div class="scrim" id="scrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="err" role="alert" hidden></div>
+<div id="toast" role="status" hidden></div>
 
 <script>
 (()=>{
@@ -175,6 +183,8 @@ const cover=p=>`<div class="cover">${esc((p.name||'?').trim()[0]||'?').toUpperCa
 const track=(a,b,c='')=>`<div class="track ${c}" role="progressbar" aria-valuenow="${pct(a,b)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct(a,b)}%"></i></div>`;
 const goalCol=(title,sub,done,target,note)=>`<div class="goal"><h3>${title}</h3><div class="sub">${sub}</div><div class="n">${done}${target?` <small>of ${target}</small>`:' <small>no goal set</small>'}</div>${track(done,target)}${note}</div>`;
 
+let undo=null,toastT=null;
+const toast=(msg,fn)=>{const t=$('#toast');t.innerHTML=`<span>${esc(msg)}</span><button class="ghost" data-act="undo">Undo</button>`;t.hidden=false;undo=fn;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true;undo=null},6000)};
 const modal=h=>{$('#sheet').innerHTML=h;$('#scrim').hidden=false;const f=$('#sheet input[type=text]');f&&(f.focus(),f.select&&f.select())};
 const closeModal=()=>{$('#scrim').hidden=true;$('#sheet').innerHTML='';pend=null};
 const ask=(msg,fn)=>{modal(`<p style="margin-top:0">${msg}</p><div class="row end"><button class="ghost" data-act="cno">Cancel</button><button data-act="cyes">Yes</button></div>`);pend=fn};
@@ -207,17 +217,18 @@ function home(){
 function project(p){
   const[a,b]=stats(p),w=p.mode;
   const secs=p.sections.map(s=>{const sa=s.lines.filter(l=>l.done).length;
-    const ls=s.lines.map(l=>editing&&editing.lid===l.id?
+    const hid=p.hideDone?s.lines.filter(l=>l.done&&!(editing&&editing.lid===l.id)).length:0;
+    const ls=(p.hideDone?s.lines.filter(l=>!l.done||(editing&&editing.lid===l.id)):s.lines).map(l=>editing&&editing.lid===l.id?
       `<div class="line edit" data-enter><b>${w}</b><input type="text" name="num" value="${esc(l.num)}" aria-label="${w} number or title"><b>:</b><input type="text" name="text" value="${esc(l.text)}" aria-label="Notes"><button class="go" data-act="saveline" data-sid="${s.id}" data-lid="${l.id}">Save</button><button class="ghost" data-act="cancelline">Cancel</button></div>`:
-      `<div class="line ${l.done?'done':''}"><label><input type="checkbox" data-tick="${s.id}|${l.id}" ${l.done?'checked':''}><span class="t">${w} ${esc(l.num)}:${l.text?' '+esc(l.text):''}</span></label>${l.done?`<small>${fmt(l.done)}</small>`:''}<button class="x" data-el="${s.id}|${l.id}" aria-label="Edit line" title="Edit">✎</button><button class="x" data-dl="${s.id}|${l.id}" aria-label="Delete line" title="Delete">×</button></div>`).join('')||'<p class="empty">No lines yet. Add the first one below.</p>';
+      `<div class="line ${l.done?'done':''}"><label><input type="checkbox" data-tick="${s.id}|${l.id}" ${l.done?'checked':''}><span class="t">${w} ${esc(l.num)}:${l.text?' '+esc(l.text):''}</span></label>${l.done?`<small>${fmt(l.done)}</small>`:''}<button class="x" data-el="${s.id}|${l.id}" aria-label="Edit line" title="Edit">✎</button><button class="x" data-dl="${s.id}|${l.id}" aria-label="Delete line" title="Delete">×</button></div>`).join('')||(hid?`<p class="empty">All ${s.lines.length} ${w.toLowerCase()}${s.lines.length>1?'s':''} finished.</p>`:'<p class="empty">No lines yet. Add the first one below.</p>');
     const open=!s.collapsed;
-    return`<section class="sec ${open?'':'shut'}"><header><h3><button class="tg" data-tg="${s.id}" aria-expanded="${open}" title="${open?'Collapse':'Expand'} section"><span class="chev" aria-hidden="true"></span>${esc(s.name)}</button></h3><span class="row"><span class="sub">${sa}/${s.lines.length}</span><button class="x" data-dup="${s.id}" aria-label="Duplicate section" title="Duplicate section">⧉</button><button class="x" data-es="${s.id}" aria-label="Rename section" title="Rename">✎</button><button class="x" data-ds="${s.id}" aria-label="Delete section" title="Delete section">×</button></span></header>${open?ls+`
+    return`<section class="sec ${open?'':'shut'}"><header><h3><button class="tg" data-tg="${s.id}" aria-expanded="${open}" title="${open?'Collapse':'Expand'} section"><span class="chev" aria-hidden="true"></span>${esc(s.name)}</button></h3><span class="row"><span class="sub">${sa}/${s.lines.length}</span><button class="x" data-dup="${s.id}" aria-label="Duplicate section" title="Duplicate section">⧉</button><button class="x" data-es="${s.id}" aria-label="Rename section" title="Rename">✎</button><button class="x" data-ds="${s.id}" aria-label="Delete section" title="Delete section">×</button></span></header>${open?ls+(hid&&s.lines.length>hid?`<p class="sub" style="margin:8px 0 0">${hid} finished ${w.toLowerCase()}${hid>1?'s':''} hidden</p>`:'')+`
     <div class="add" data-enter><b>${w}</b><input type="text" name="num" placeholder="5 or title" aria-label="${w} number or title"><b>:</b><input type="text" name="text" placeholder="Notes from pattern (optional)" aria-label="Notes"><button class="go" data-act="addline" data-sid="${s.id}">Add</button></div>`:''}</section>`}).join('');
   return`<div class="topbar"><button class="ghost" data-act="back">‹ All projects</button><span class="pill">${p.craft}, ${w.toLowerCase()}s</span></div>
   <div class="hero">${cover(p)}<div><h1>${esc(p.name)}</h1>${track(a,b,'l '+TC[p.status||'Current'])}<div class="sub">${a} of ${b} ${w.toLowerCase()}s done</div>
   <div class="chips" role="group" aria-label="Project status"><span class="sub">Status</span>${ST.map(k=>`<button class="chip st-${k} ${(p.status||'Current')===k?'on':''}" data-setst="${k}" aria-pressed="${(p.status||'Current')===k}">${k}</button>`).join('')}</div>
   <div class="row" style="margin-top:14px"><button class="ghost" data-act="coverpick">Change photo</button><input type="file" id="coverfile" accept="image/*" hidden><button class="ghost" data-act="delproj">Delete project</button></div></div></div>
-  <section class="sect"><header><h2>Sections</h2>${p.sections.length>1?'<span class="row"><button class="ghost" data-act="colall">Collapse all</button><button class="ghost" data-act="expall">Expand all</button></span>':''}</header>${secs}
+  <section class="sect"><header><h2>Sections</h2><span class="row"><label class="tog" style="margin:0"><input type="checkbox" data-hd ${p.hideDone?'checked':''}> Hide finished ${w.toLowerCase()}s</label>${p.sections.length>1?'<button class="ghost" data-act="colall">Collapse all</button><button class="ghost" data-act="expall">Expand all</button>':''}</span></header>${secs}
   <div class="row sec" data-enter><input type="text" id="secname" style="flex:1;min-width:160px" placeholder="New section, e.g. Neckline, Sleeves, Body" aria-label="Section name"><button class="go" data-act="addsec">Add section</button></div></section>
   <section class="pat"><h2>Pattern</h2>${p.pattern?`<div class="row" style="margin-top:12px"><b>${esc(p.pattern.name)}</b><button data-act="viewpat">${showPat?'Hide':'View'} pattern</button><button class="ghost" data-act="openpat">Open in new tab</button><button class="ghost" data-act="dlpat">Download</button><button class="ghost" data-act="rmpat">Remove</button></div><div class="viewer" id="viewer"></div>`:
   `<p class="sub" style="margin:10px 0">Upload a PDF or image of your pattern. It stays on your device and is never processed.</p><input type="file" id="patfile" accept="application/pdf,image/*"></div>`.replace(/<\/div>$/,'')}</section>`;
@@ -294,6 +305,7 @@ document.addEventListener('click',async e=>{
   if(d.open){page=d.open;showPat=false;editing=null;render();scrollTo(0,0);return}
   if(d.filter){S.ui.filter=d.filter;save();render();return}
   if(d.setst){p.status=d.setst;save();render();return}
+  if(a==='undo'){const f=undo;$('#toast').hidden=true;undo=null;f&&f()}
   if(a==='syncset')syncModal();
   if(a==='suconnect')await suConnect();
   if(a==='sunow'){closeModal();pull()}
@@ -344,8 +356,10 @@ document.addEventListener('input',e=>{const t=e.target;if(t.dataset.gm){draft[t.
 document.addEventListener('change',async e=>{
   const t=e.target,p=S.projects.find(x=>x.id===page);
   if(t.dataset.ui){S.ui[t.dataset.ui]=t.checked;save();render()}
+  if(t.dataset.hd!==undefined){p.hideDone=t.checked;save();render()}
   if(t.dataset.tick){const[si,li]=t.dataset.tick.split('|'),l=p.sections.find(s=>s.id===si).lines.find(x=>x.id===li);
-    l.done=t.checked?new Date().toISOString():null;save();render()}   /* tick stamps the time, untick clears it, so the goal count drops */
+    l.done=t.checked?new Date().toISOString():null;save();render();
+    if(t.checked&&p.hideDone)toast(`${p.mode} ${l.num} done`,()=>{l.done=null;save();render()})}   /* tick stamps the time, untick clears it, so the goal count drops */
   if(t.id==='pimg'&&t.files[0]){newImg=await shrink(t.files[0]);$('#pimgok').textContent='Photo added: '+t.files[0].name}
   if(t.id==='coverfile'&&t.files[0]){p.img=await shrink(t.files[0]);save();render()}
   if(t.id==='patfile'&&t.files[0]){const f=t.files[0];try{await idb('readwrite',s=>s.put(f,p.id))}catch(x){showErr('your browser blocked file storage, so the pattern could not be saved.');return}p.pattern={name:f.name};showPat=true;save();render()}
