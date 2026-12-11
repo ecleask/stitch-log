@@ -163,13 +163,12 @@ const mk=(y,m)=>y+'-'+m;
 if(S.goals.month!==undefined||S.goals.quarter!==undefined||S.goals.year!==undefined){const o=S.goals;S.goals={};if(o.month)S.goals[mk(CY,CM)]=o.month}
 const saveLocal=()=>{try{localStorage.setItem('stitchlog',JSON.stringify(S));canSave=true}catch(e){canSave=false}};
 const save=()=>{saveLocal();if(SY){ver++;SY.dirty=true;saveSY();clearTimeout(pushT);pushT=setTimeout(push,1200);setMsg('Cloud sync: saving…')}};
-let page='home',showPat=false,focusSel=null,draft={},edY=CY,pend=null,editing=null,newImg='';
+let page='home',showPat=false,focusSel=null,draft={},edY=CY,pend=null,editing=null;
 
 let dbp=null;   /* pattern files live in IndexedDB so big PDFs fit */
 const idb=(mode,fn)=>{dbp=dbp||new Promise((ok,no)=>{const r=indexedDB.open('stitchlog-files',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
   return dbp.then(d=>new Promise((ok,no)=>{const q=fn(d.transaction('f',mode).objectStore('f'));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}))};
 const readURL=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsDataURL(f)});
-const shrink=async(f,max=800)=>{const u=await readURL(f);return new Promise(ok=>{const i=new Image();i.onload=()=>{const k=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.82))};i.onerror=()=>ok(u);i.src=u})};
 
 const tally=()=>{const t={};S.projects.forEach(p=>p.sections.forEach(s=>s.lines.forEach(l=>{if(l.done){const d=new Date(l.done),k=mk(d.getFullYear(),d.getMonth());t[k]=(t[k]||0)+1}})));return t};
 const G=(y,m,g=S.goals)=>+g[mk(y,m)]||0;
@@ -183,7 +182,7 @@ const cover=p=>`<div class="cover">${esc((p.name||'?').trim()[0]||'?').toUpperCa
 const track=(a,b,c='')=>`<div class="track ${c}" role="progressbar" aria-valuenow="${pct(a,b)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct(a,b)}%"></i></div>`;
 const goalCol=(title,sub,done,target,note)=>`<div class="goal"><h3>${title}</h3><div class="sub">${sub}</div><div class="n">${done}${target?` <small>of ${target}</small>`:' <small>no goal set</small>'}</div>${track(done,target)}${note}</div>`;
 
-let undo=null,toastT=null;
+let undo=null,toastT=null,pvT=null;
 const toast=(msg,fn)=>{const t=$('#toast');t.innerHTML=`<span>${esc(msg)}</span><button class="ghost" data-act="undo">Undo</button>`;t.hidden=false;undo=fn;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true;undo=null},6000)};
 const modal=h=>{$('#sheet').innerHTML=h;$('#scrim').hidden=false;const f=$('#sheet input[type=text]');f&&(f.focus(),f.select&&f.select())};
 const closeModal=()=>{$('#scrim').hidden=true;$('#sheet').innerHTML='';pend=null};
@@ -211,7 +210,7 @@ function home(){
   <section class="sect"><header><h2>Month <em>by month</em></h2><span class="sub">${CY}</span></header>
   <div class="tog"><label><input type="checkbox" data-ui="past" ${S.ui.past?'checked':''}> Show past months</label><label><input type="checkbox" data-ui="future" ${S.ui.future?'checked':''}> Show future months</label></div>${rows||'<p class="empty">Only the current month is showing.</p>'}</section>
   <section class="sect"><header><h2>Your <em>projects</em></h2></header><div class="chips" role="group" aria-label="Filter projects by status">${chips}</div><div class="grid">${cards}<button class="card new" data-act="new">Start a new project</button></div></section>
-  <footer>Everything is saved in this browser only. Use “Save backup” to keep a copy of your progress. Pattern files and uploaded photos stay on this device and aren’t part of backups.</footer>`;
+  <footer>Everything is saved in this browser only. Use “Save backup” to keep a copy of your progress. Pattern files stay on this device and aren’t part of backups.</footer>`;
 }
 
 function project(p){
@@ -227,7 +226,7 @@ function project(p){
   return`<div class="topbar"><button class="ghost" data-act="back">‹ All projects</button><span class="pill">${p.craft}, ${w.toLowerCase()}s</span></div>
   <div class="hero">${cover(p)}<div><h1>${esc(p.name)}</h1>${track(a,b,'l '+TC[p.status||'Current'])}<div class="sub">${a} of ${b} ${w.toLowerCase()}s done</div>
   <div class="chips" role="group" aria-label="Project status"><span class="sub">Status</span>${ST.map(k=>`<button class="chip st-${k} ${(p.status||'Current')===k?'on':''}" data-setst="${k}" aria-pressed="${(p.status||'Current')===k}">${k}</button>`).join('')}</div>
-  <div class="row" style="margin-top:14px"><button class="ghost" data-act="coverpick">Change photo</button><input type="file" id="coverfile" accept="image/*" hidden><button class="ghost" data-act="delproj">Delete project</button></div></div></div>
+  <div class="row" style="margin-top:14px"><button class="ghost" data-act="editproj">Edit details</button><button class="ghost" data-act="delproj">Delete project</button></div></div></div>
   <section class="sect"><header><h2>Sections</h2><span class="row"><label class="tog" style="margin:0"><input type="checkbox" data-hd ${p.hideDone?'checked':''}> Hide finished ${w.toLowerCase()}s</label>${p.sections.length>1?'<button class="ghost" data-act="colall">Collapse all</button><button class="ghost" data-act="expall">Expand all</button>':''}</span></header>${secs}
   <div class="row sec" data-enter><input type="text" id="secname" style="flex:1;min-width:160px" placeholder="New section, e.g. Neckline, Sleeves, Body" aria-label="Section name"><button class="go" data-act="addsec">Add section</button></div></section>
   <section class="pat"><h2>Pattern</h2>${p.pattern?`<div class="row" style="margin-top:12px"><b>${esc(p.pattern.name)}</b><button data-act="viewpat">${showPat?'Hide':'View'} pattern</button><button class="ghost" data-act="openpat">Open in new tab</button><button class="ghost" data-act="dlpat">Download</button><button class="ghost" data-act="rmpat">Remove</button></div><div class="viewer" id="viewer"></div>`:
@@ -266,13 +265,24 @@ async function mountPat(p){
 }
 
 function renameSec(s){modal(`<div data-enter><h2>Section name</h2><input type="text" id="secrename" value="${esc(s.name)}"><p class="sub" style="margin:8px 0 0">Edit the rows and notes afterwards with the ✎ beside each line.</p><div class="row end" style="margin-top:14px"><button class="ghost" data-act="close">Cancel</button><button class="go" data-act="savesec" data-sid="${s.id}">Save</button></div></div>`)}
-function newProject(){newImg='';modal(`<div data-enter><h2>A new project</h2>
+function editProject(p){
+  const st=p.status||'Current',own=(p.img||'').startsWith('data:'),chk=(a,b)=>a===b?'checked':'';
+  modal(`<div data-enter><h2>Project details</h2>
+  <label class="f" for="en">Name</label><input type="text" id="en" value="${esc(p.name)}">
+  <label class="f">Status</label><div class="opts">${ST.map(k=>`<label><input type="radio" name="status" value="${k}" ${chk(st,k)}> ${k}</label>`).join('')}</div>
+  <label class="f">Knitting or crochet?</label><div class="opts">${['Knitting','Crochet'].map(k=>`<label><input type="radio" name="craft" value="${k}" ${chk(p.craft,k)}> ${k}</label>`).join('')}</div>
+  <label class="f">Worked in rows or rounds?</label><div class="opts"><label><input type="radio" name="mode" value="Row" ${chk(p.mode,'Row')}> Rows</label><label><input type="radio" name="mode" value="Round" ${chk(p.mode,'Round')}> Rounds</label></div>
+  <p class="sub" style="margin:4px 0 0">Changing this renames Row to Round (or back) on every line.</p>
+  <label class="f" for="epi">Picture link</label><input type="text" id="epi" value="${own?'':esc(p.img)}" placeholder="Paste an image address">
+  <p class="sub" id="epv" style="margin:6px 0 0">${own?'Your current photo was uploaded on this device only. Paste a link to show a picture on every device.':'A direct link to the image works best, often ending in .jpg or .png.'}</p>
+  <p id="perr" style="color:var(--rust);font-weight:500;min-height:1.4em;margin:10px 0 0" role="alert"></p>
+  <div class="row end">${p.img?'<button class="ghost" data-act="rmimg">Remove picture</button>':''}<button class="ghost" data-act="close">Cancel</button><button class="go" data-act="saveproj">Save</button></div></div>`)}
+function newProject(){modal(`<div data-enter><h2>A new project</h2>
   <label class="f" for="pn">What are you making?</label><input type="text" id="pn" placeholder="e.g. Autumn cardigan">
   <label class="f">Status</label><div class="opts"><label><input type="radio" name="status" value="Future"> Future</label><label><input type="radio" name="status" value="Current" checked> Current</label><label><input type="radio" name="status" value="Finished"> Finished</label></div>
   <label class="f">Knitting or crochet?</label><div class="opts"><label><input type="radio" name="craft" value="Knitting" checked> Knitting</label><label><input type="radio" name="craft" value="Crochet"> Crochet</label></div>
   <label class="f">Worked in rows or rounds?</label><div class="opts"><label><input type="radio" name="mode" value="Row" checked> Rows</label><label><input type="radio" name="mode" value="Round"> Rounds</label></div>
   <label class="f" for="pi">Picture link (optional)</label><input type="text" id="pi" placeholder="Paste an image address">
-  <label class="f" for="pimg">Or upload a photo (optional)</label><input type="file" id="pimg" accept="image/*"><div class="sub" id="pimgok"></div>
   <p id="perr" style="color:var(--rust);font-weight:500;min-height:1.4em;margin:12px 0 0" role="alert"></p>
   <div class="row end"><button class="ghost" data-act="close">Cancel</button><button class="go" data-act="create">Cast on</button></div></div>`)}
 function create(){
@@ -280,7 +290,7 @@ function create(){
   try{
     const name=$('#pn').value.trim();
     if(!name){err.textContent='Please give your project a name first.';$('#pn').focus();return}
-    let img=newImg||$('#pi').value.trim();if(img&&!/^(https?:|data:)/i.test(img))img='https://'+img;
+    let img=$('#pi').value.trim();if(img&&!/^(https?:|data:)/i.test(img))img='https://'+img;
     const p={id:uid(),name,craft:$('#sheet [name=craft]:checked').value,mode:$('#sheet [name=mode]:checked').value,status:$('#sheet [name=status]:checked').value,img,pattern:null,sections:[]};
     S.projects.push(p);save();closeModal();page=p.id;showPat=false;editing=null;render();scrollTo(0,0);
   }catch(x){err.textContent='Couldn’t create the project: '+x.message}
@@ -306,6 +316,14 @@ document.addEventListener('click',async e=>{
   if(d.filter){S.ui.filter=d.filter;save();render();return}
   if(d.setst){p.status=d.setst;save();render();return}
   if(a==='undo'){const f=undo;$('#toast').hidden=true;undo=null;f&&f()}
+  if(a==='editproj')editProject(p);
+  if(a==='rmimg'){p.img='';save();closeModal();render()}
+  if(a==='saveproj'){
+    const name=$('#en').value.trim(),err=$('#perr');if(!name){err.textContent='Please give your project a name.';$('#en').focus();return}
+    let u=$('#epi').value.trim();if(u&&!/^(https?:|data:)/i.test(u))u='https://'+u;
+    p.name=name;p.status=$('#sheet [name=status]:checked').value;p.craft=$('#sheet [name=craft]:checked').value;p.mode=$('#sheet [name=mode]:checked').value;
+    if(u)p.img=u;else if(!(p.img||'').startsWith('data:'))p.img='';   /* an empty box keeps a photo uploaded earlier on this device */
+    save();closeModal();render()}
   if(a==='syncset')syncModal();
   if(a==='suconnect')await suConnect();
   if(a==='sunow'){closeModal();pull()}
@@ -324,7 +342,6 @@ document.addEventListener('click',async e=>{
   if(a==='gsave'){Object.keys(draft).forEach(k=>{if(!draft[k])delete draft[k]});S.goals=draft;save();closeModal();render()}
   if(a==='export')download(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),'stitch-log-backup.json');
   if(a==='import')$('#imp').click();
-  if(a==='coverpick')$('#coverfile').click();
   if(a==='delproj')ask('Delete this project and its pattern?',async()=>{try{await idb('readwrite',s=>s.delete(p.id))}catch(x){}S.projects=S.projects.filter(x=>x!==p);save();page='home';render()});
   if(a==='viewpat'){showPat=!showPat;render()}
   if(a==='rmpat')ask('Remove the pattern file?',async()=>{try{await idb('readwrite',s=>s.delete(p.id))}catch(x){}p.pattern=null;showPat=false;save();render()});
@@ -352,7 +369,8 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#scrim').hidden)closeModal();else if(editing){editing=null;render()}}
   if(e.key==='Enter'&&e.target.tagName==='INPUT'){const c=e.target.closest('[data-enter]');const b=c&&c.querySelector('button.go');if(b){e.preventDefault();b.click()}}
 });
-document.addEventListener('input',e=>{const t=e.target;if(t.dataset.gm){draft[t.dataset.gm]=Math.max(0,+t.value||0);totals()}});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.gm){draft[t.dataset.gm]=Math.max(0,+t.value||0);totals()}
+  if(t.id==='epi'){clearTimeout(pvT);pvT=setTimeout(()=>{let u=t.value.trim();const v=$('#epv');if(!v)return;if(!u){v.textContent='';return}if(!/^(https?:|data:)/i.test(u))u='https://'+u;const i=new Image();i.onload=()=>v.textContent='Picture found. It will show on every device once you save.';i.onerror=()=>v.textContent='Couldn’t load that link. Try a direct link to the image file.';i.src=u},500)}});
 document.addEventListener('change',async e=>{
   const t=e.target,p=S.projects.find(x=>x.id===page);
   if(t.dataset.ui){S.ui[t.dataset.ui]=t.checked;save();render()}
@@ -360,8 +378,6 @@ document.addEventListener('change',async e=>{
   if(t.dataset.tick){const[si,li]=t.dataset.tick.split('|'),l=p.sections.find(s=>s.id===si).lines.find(x=>x.id===li);
     l.done=t.checked?new Date().toISOString():null;save();render();
     if(t.checked&&p.hideDone)toast(`${p.mode} ${l.num} done`,()=>{l.done=null;save();render()})}   /* tick stamps the time, untick clears it, so the goal count drops */
-  if(t.id==='pimg'&&t.files[0]){newImg=await shrink(t.files[0]);$('#pimgok').textContent='Photo added: '+t.files[0].name}
-  if(t.id==='coverfile'&&t.files[0]){p.img=await shrink(t.files[0]);save();render()}
   if(t.id==='patfile'&&t.files[0]){const f=t.files[0];try{await idb('readwrite',s=>s.put(f,p.id))}catch(x){showErr('your browser blocked file storage, so the pattern could not be saved.');return}p.pattern={name:f.name};showPat=true;save();render()}
   if(t.id==='imp'&&t.files[0]){try{const r=JSON.parse(await t.files[0].text());if(!Array.isArray(r.projects))throw 0;
     ask('Replace everything here with this backup?',()=>{S=Object.assign({projects:[],goals:{},ui:{past:true,future:true}},r);save();page='home';render()})}catch(x){showErr('that file doesn’t look like a Stitch Log backup.')}}
